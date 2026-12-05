@@ -2,12 +2,15 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
+from time import monotonic, sleep
 import json
 import secrets
 import sqlite3
 
 
 SESSION_DAYS = 30
+SCHEMA_PATH = Path(__file__).with_name("schema.sql")
+DATABASE_TIMEOUT = 10
 
 
 def utc_now() -> datetime:
@@ -16,65 +19,38 @@ def utc_now() -> datetime:
 
 class BriefingStore:
     def __init__(self, path: Path):
+        schema = SCHEMA_PATH.read_text(encoding="utf-8")
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
-        with self.connect() as db:
-            db.execute("PRAGMA journal_mode = WAL")
-            db.executescript("""
-                CREATE TABLE IF NOT EXISTS profiles (
-                    email TEXT PRIMARY KEY,
-                    identity TEXT NOT NULL DEFAULT '',
-                    topics TEXT NOT NULL DEFAULT '[]',
-                    keywords TEXT NOT NULL DEFAULT '[]',
-                    enabled INTEGER NOT NULL DEFAULT 0,
-                    email_delivery INTEGER NOT NULL DEFAULT 0
-                );
-                CREATE TABLE IF NOT EXISTS sessions (
-                    token_hash TEXT PRIMARY KEY,
-                    email TEXT NOT NULL REFERENCES profiles(email),
-                    expires_at TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS briefings (
-                    id INTEGER PRIMARY KEY,
-                    email TEXT NOT NULL REFERENCES profiles(email),
-                    date TEXT NOT NULL,
-                    trigger TEXT NOT NULL,
-                    status TEXT NOT NULL DEFAULT 'queued',
-                    attempts INTEGER NOT NULL DEFAULT 0,
-                    available_at TEXT,
-                    identity TEXT NOT NULL DEFAULT '',
-                    topics TEXT NOT NULL,
-                    keywords TEXT NOT NULL,
-                    email_requested INTEGER NOT NULL,
-                    headline TEXT NOT NULL DEFAULT '',
-                    overview TEXT NOT NULL DEFAULT '',
-                    items TEXT NOT NULL DEFAULT '[]',
-                    created_at TEXT NOT NULL,
-                    finished_at TEXT,
-                    error TEXT,
-                    delivery_status TEXT NOT NULL DEFAULT 'in_app'
-                );
-                CREATE UNIQUE INDEX IF NOT EXISTS daily_briefing
-                    ON briefings(email, date) WHERE trigger = 'daily';
-                CREATE INDEX IF NOT EXISTS briefing_history ON briefings(email, id DESC);
-                CREATE INDEX IF NOT EXISTS briefing_queue ON briefings(status, id);
-                CREATE INDEX IF NOT EXISTS email_queue ON briefings(delivery_status, id);
-                CREATE TABLE IF NOT EXISTS briefing_events (
-                    id INTEGER PRIMARY KEY,
-                    email TEXT NOT NULL REFERENCES profiles(email),
-                    briefing_id INTEGER NOT NULL REFERENCES briefings(id)
-                );
-                CREATE INDEX IF NOT EXISTS events_by_user ON briefing_events(email, id);
-            """)
+        deadline = monotonic() + DATABASE_TIMEOUT
+        while True:
+            try:
+                with self.connect() as db:
+                    db.executescript(schema)
+                break
+            except sqlite3.OperationalError as error:
+                # Switching a new database to WAL can return SQLITE_BUSY without waiting.
+                if error.sqlite_errorcode != sqlite3.SQLITE_BUSY or monotonic() >= deadline:
+                    raise
+                sleep(0.05)
         with self.connect(write=True) as db:
-            for table in ("profiles", "briefings"):
+            added_columns = {
+                "profiles": {"identity": "TEXT NOT NULL DEFAULT ''"},
+                "briefings": {
+                    "identity": "TEXT NOT NULL DEFAULT ''",
+                    "attempts": "INTEGER NOT NULL DEFAULT 0",
+                    "available_at": "TEXT",
+                },
+            }
+            for table, definitions in added_columns.items():
                 columns = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
-                if "identity" not in columns:
-                    db.execute(f"ALTER TABLE {table} ADD COLUMN identity TEXT NOT NULL DEFAULT ''")
+                for column, definition in definitions.items():
+                    if column not in columns:
+                        db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
     @contextmanager
     def connect(self, *, write: bool = False):
-        db = sqlite3.connect(self.path, timeout=10)
+        db = sqlite3.connect(self.path, timeout=DATABASE_TIMEOUT)
         db.row_factory = sqlite3.Row
         try:
             db.execute("PRAGMA foreign_keys = ON")
