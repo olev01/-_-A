@@ -18,6 +18,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Start
 
 首次运行时按提示输入密钥。脚本会检查 Python 版本，创建本机 `.env` 并启动应用。省略 `-Start` 可只配置。没有密钥时，可直接运行 `python app.py` 浏览网页和保存偏好。
 
+Git 克隆超时时，可以在仓库的 **Code → Download ZIP** 下载代码，解压后从项目目录执行同一条启动命令。
+
 ### macOS 和 Linux
 
 ```sh
