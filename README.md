@@ -2,6 +2,8 @@
 
 在网页填写邮箱，保存身份或职业角色、关注话题和关键词，订阅每日中文 AI 新闻简报。每条新闻包含摘要、入选理由和来源链接。网页实时接收简报，也可以查看历史或立即生成一份。
 
+演示录屏约 44 秒，展示订阅设置、工具调用和简报历史。录屏使用模拟模型和示例新闻。[查看演示录屏（MP4）](demo/ai-briefing-demo.mp4)
+
 ## 5 分钟启动
 
 准备 Git 和 Python 3.11 或更高版本。生成真实简报需要 [DeepSeek API 密钥](https://platform.deepseek.com/api_keys)。项目依赖见 `requirements.txt`，仅使用 Python 标准库。
