@@ -1,0 +1,46 @@
+# AI 新闻简报 Agent
+
+在网页填写邮箱，保存身份或职业角色、关注话题和关键词，订阅每日中文 AI 新闻简报。每条新闻包含摘要、入选理由和来源链接。网页实时接收简报，也可以查看历史或立即生成一份。
+
+## Windows 快速启动
+
+需要 Python 3.11 或更高版本和一个 [DeepSeek API 密钥](https://platform.deepseek.com/api_keys)。依赖清单在 `requirements.txt`，项目仅使用 Python 标准库。
+
+在项目目录打开 PowerShell，运行以下命令完成配置并启动应用。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Start
+```
+
+首次运行时，按提示输入密钥。输入过程不会回显，密钥保存在本机 `.env`。省略 `-Start` 可只配置，之后运行 `python app.py` 启动。已有 `.env` 可直接重新运行脚本，原有订阅数据和邮件设置会保留。
+
+打开 [本机简报页面](http://127.0.0.1:8765)，输入邮箱，然后在订阅设置填写「身份 / 职业角色」，例如 AI 开发者、产品经理或学生。保存偏好后，开启每日订阅或点「立即生成」检查效果。身份可留空。话题和关键词留空时会从综合 AI 新闻中选取报道。
+
+默认使用 DeepSeek 官方接口 `https://api.deepseek.com` 和 `deepseek-flash` 模型。可在 `.env` 中修改 `DEEPSEEK_BASE_URL` 和 `DEEPSEEK_MODEL`。同名的非空环境变量优先于 `.env`。
+
+邮箱用于定位本机订阅工作区和接收简报。输入同一邮箱可重新进入对应工作区。应用监听 `127.0.0.1`，适合本机使用。
+
+## 生成和推送
+
+- 定时任务默认每天北京时间 **08:00** 执行，可用 `BRIEFING_TIME` 修改。请保持 `python app.py` 运行。若当天错过时间，服务在当天重新启动后会补排一次。每天每个订阅仅有一次定时任务，遇到临时网络或新闻源故障时当天最多重试两次。手动生成可以重复执行。
+- 已打开的页面通过 Server-Sent Events 接收更新。页面关闭后，生成的简报也会留在 SQLite 历史中。
+- 如需关闭浏览器后继续收件，按 `.env.example` 配置 SMTP，再在订阅设置里开启邮件推送。邮件发送状态会显示在历史简报中。
+- SQLite 数据默认在 `data/briefings.sqlite3`，可用 `BRIEFING_DATA_DIR` 修改。每份简报在独立临时目录内整理，生成结束后清理该目录。
+
+## Agent 如何工作
+
+开始时，Python 把简报日期、用户填写的身份、关注话题、关键词和工具定义交给模型。话题和关键词用于筛选新闻，身份用于调整摘要的解读角度和相关性说明。模型决定搜索词、工具调用顺序及次数，并用 `finish_briefing` 结束。Python 执行工具，把结果交回模型并校验最终链接。运行日志会打印模型调用的工具名，便于查看决策过程。
+
+| 工具 | 用途 |
+| --- | --- |
+| `search_news(query, limit, lookback_days)` | 检索近期 AI 新闻，包括发布方 RSS、科技媒体 RSS 和新闻搜索 |
+| `list_dir(path)` | 列出本次任务的临时目录 |
+| `read_file(path)` | 读取临时文件 |
+| `search_content(keyword, dir)` | 在临时目录按关键词查找文件内容 |
+| `write_file(path, content)` | 保存本次任务的中间资料 |
+| `bash(command)` | 在临时目录运行受限的只读文件查询命令 |
+| `finish_briefing(headline, overview, items)` | 提交简报，引用链接必须来自本轮检索 |
+
+模型至少要成功检索一次才能提交。若没有符合偏好的报道，可以生成一份说明原因的空简报。若检索源或模型调用失败，历史会显示失败原因，可手动重试。
+
+[DeepSeek 函数调用文档](https://api-docs.deepseek.com/guides/tool_calls/)

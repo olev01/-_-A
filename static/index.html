@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <meta name="theme-color" content="#f3f6fa">
+    <title>AI 每日简报</title>
+    <link rel="stylesheet" href="/static/styles.css">
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">跳到主要内容</a>
+    <header class="site-header">
+      <div class="shell header-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">AI</span>
+          <span>每日简报</span>
+        </div>
+        <div id="account" class="account" hidden>
+          <span id="account-email" class="account-email"></span>
+          <button id="sign-out" class="button button-quiet" type="button">切换账号</button>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="shell" tabindex="-1">
+      <p id="boot-status" class="boot-status" role="status">正在加载 AI 每日简报…</p>
+      <section id="sign-in" class="welcome" aria-labelledby="welcome-title" hidden>
+        <div class="welcome-copy">
+          <h1 id="welcome-title">AI 每日简报</h1>
+          <p>订阅你关心的 AI 话题，每天收到带原文链接的中文新闻简报。</p>
+        </div>
+        <form id="session-form" class="panel welcome-form">
+          <h2>进入你的订阅</h2>
+          <label for="email">邮箱地址</label>
+          <input id="email" name="email" type="email" maxlength="254" autocomplete="email" placeholder="name@example.com" required aria-describedby="account-help">
+          <p id="account-help" class="field-help">使用同一邮箱可以查看已保存的偏好和简报。开启邮件推送后，简报也会发到此邮箱。</p>
+          <p id="session-status" class="form-message" role="status" hidden></p>
+          <button id="continue" class="button button-primary" type="submit">进入简报</button>
+        </form>
+      </section>
+
+      <div id="dashboard" hidden>
+        <div class="page-intro">
+          <div>
+            <h1>AI 每日简报</h1>
+            <p>根据订阅偏好筛选 AI 新闻，汇总重点与原文链接。</p>
+          </div>
+          <div class="page-action">
+            <button id="run" class="button button-primary" type="button" aria-describedby="run-hint">立即生成</button>
+            <p id="run-hint" class="field-help">使用已保存的订阅偏好</p>
+          </div>
+        </div>
+
+        <p id="notice" class="notice" hidden></p>
+        <div id="announcements" class="sr-only" role="status" aria-live="polite"></div>
+
+        <div class="layout">
+          <div class="sidebar">
+            <section class="panel schedule" aria-labelledby="schedule-title">
+              <h2 id="schedule-title">下次自动推送</h2>
+              <p id="next-delivery" class="schedule-value">正在读取…</p>
+              <p id="schedule-note" class="field-help"></p>
+            </section>
+
+            <section class="panel preferences" aria-labelledby="preferences-title">
+              <h2 id="preferences-title">订阅偏好</h2>
+              <form id="preferences-form">
+                <div class="field">
+                  <label for="identity">身份（职业角色）</label>
+                  <input id="identity" name="identity" type="text" placeholder="例如 AI 开发者、产品经理、学生" aria-describedby="identity-help">
+                  <p id="identity-help" class="field-help">可选。填写后，Agent 会根据你的角色调整选题和解读。</p>
+                </div>
+                <div class="field">
+                  <label for="topics">关注话题</label>
+                  <textarea id="topics" name="topics" rows="2" placeholder="例如 大模型、开源 AI、政策监管" aria-describedby="separator-help"></textarea>
+                </div>
+                <div class="field">
+                  <label for="keywords">关键词</label>
+                  <textarea id="keywords" name="keywords" rows="2" placeholder="例如 Claude、AI Agent、DeepSeek" aria-describedby="separator-help"></textarea>
+                  <p id="separator-help" class="field-help">可用逗号、顿号或换行分隔。留空时关注综合 AI 新闻。</p>
+                </div>
+                <div class="preferences-channels">
+                  <label class="checkbox-row" for="enabled">
+                    <input id="enabled" name="enabled" type="checkbox">
+                    <span>启用每日订阅</span>
+                  </label>
+                  <label class="checkbox-row" for="email-delivery">
+                    <input id="email-delivery" name="emailDelivery" type="checkbox" aria-describedby="email-hint">
+                    <span>同时发送到邮箱</span>
+                  </label>
+                  <p id="email-hint" class="field-help"></p>
+                </div>
+                <button id="save" class="button button-secondary" type="submit">保存偏好</button>
+                <p id="save-status" class="form-message" role="status" hidden></p>
+              </form>
+            </section>
+          </div>
+
+          <section class="history" aria-labelledby="history-title">
+            <div class="history-header">
+              <h2 id="history-title">简报历史</h2>
+              <button id="refresh" class="button button-quiet" type="button">刷新</button>
+            </div>
+            <p id="history-status" class="panel history-status" role="status">正在读取简报…</p>
+            <div id="briefings" class="briefings"></div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,2 @@
+# Requires Python 3.11 or later.
+# The application uses only the Python standard library.
