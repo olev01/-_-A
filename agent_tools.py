@@ -41,12 +41,12 @@ def string_field(description):
 
 PATH_FIELD = string_field("工作目录下的相对路径，使用 / 分隔，. 表示根目录")
 FILE_SCHEMAS = [
-    tool_schema("list_dir", "列出临时工作目录中的文件和子目录。", {"path": PATH_FIELD}),
+    tool_schema("list_dir", "列出工作目录中的文件和子目录。", {"path": PATH_FIELD}),
     tool_schema("read_file", "读取工作目录里的 UTF-8 文本。", {"path": PATH_FIELD}),
     tool_schema("search_content", "递归按关键词搜索工作目录内的文本。", {
         "keyword": string_field("用于匹配文件内容的关键词"), "dir": PATH_FIELD,
     }),
-    tool_schema("write_file", "将 UTF-8 文本写入临时工作目录，可用于保存候选线索。", {
+    tool_schema("write_file", "将 UTF-8 文本写入工作目录，可用于保存候选线索。artifacts/ 由程序记录，只可读取。", {
         "path": PATH_FIELD, "content": string_field("要保存的文本"),
     }),
     tool_schema("bash", "执行一个只读 Shell 命令。支持 ls、cat 相对路径、wc -l 相对路径。", {
@@ -74,7 +74,7 @@ class WorkspaceTools:
         work_dir = Path(work_dir)
         work_dir.mkdir(parents=True, exist_ok=True)
         if _entry_status(work_dir) != "directory":
-            raise ToolError("临时工作目录无效。")
+            raise ToolError("工作目录无效。")
         self.root = work_dir.resolve()
         self.functions = {
             "list_dir": self.list_dir,
@@ -179,6 +179,9 @@ class WorkspaceTools:
         if len(data) > MAX_FILE_BYTES:
             raise ToolError("文件超过 32 KiB。")
         destination = self._path(path)
+        relative_parts = destination.relative_to(self.root).parts
+        if relative_parts and relative_parts[0].casefold() == "artifacts":
+            raise ToolError("artifacts/ 用于保存任务记录，请把笔记写入其他路径。")
         if _entry_status(destination) == "directory":
             raise ToolError("文件路径指向目录。")
         destination.parent.mkdir(parents=True, exist_ok=True)
