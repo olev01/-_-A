@@ -21,7 +21,7 @@ let displayedHistory;
 let historyRequest;
 let stream;
 let pollTimer;
-let requestedRun = false;
+let requestedRun;
 let saving = false;
 const watchedJobs = new Set();
 const announcedJobs = new Set();
@@ -100,9 +100,12 @@ function renderSchedule() {
 function updateControls() {
   if (!profile) return;
   const unavailable = config?.model_configured === false;
-  const busy = requestedRun || history.some((item) => activeStatuses.has(item.status));
-  $("run").disabled = busy || unavailable;
-  $("run").textContent = busy ? "正在生成…" : "立即生成";
+  const active = history.find((item) => activeStatuses.has(item.status));
+  const busy = Boolean(requestedRun || active);
+  const doingDemo = requestedRun ? requestedRun === "demo" : active?.tool_demo === true;
+  $("run").disabled = $("demo").disabled = busy || unavailable;
+  $("run").textContent = busy && !doingDemo ? "正在生成…" : "立即生成";
+  $("demo").textContent = busy && doingDemo ? "正在演示…" : "工具演示";
   $("run-hint").textContent = unavailable
     ? "配置 DEEPSEEK_API_KEY 并重启应用后即可生成简报"
     : "使用已保存的订阅偏好";
@@ -159,7 +162,7 @@ function showWelcome(focus = false) {
   history = [];
   historyRequest = undefined;
   displayedHistory = undefined;
-  requestedRun = false;
+  requestedRun = undefined;
   saving = false;
   watchedJobs.clear();
   announcedJobs.clear();
@@ -237,7 +240,10 @@ function newsItem(item) {
 function briefingCard(briefing, open) {
   const isActive = activeStatuses.has(briefing.status);
   const failed = briefing.status === "failed";
-  const fallback = {queued: "简报等待生成", running: "正在生成简报", failed: "简报生成失败"};
+  const fallback = briefing.tool_demo
+    ? {queued: "工具演示等待开始", running: "正在执行工具演示", failed: "工具演示失败"}
+    : {queued: "简报等待生成", running: "正在生成简报", failed: "简报生成失败"};
+  const dateLabel = [briefingDate(briefing.date), briefing.tool_demo && "工具演示"].filter(Boolean).join(" · ");
   const card = node("details", "", "panel briefing");
   card.dataset.id = briefing.id;
   card.open = open;
@@ -245,14 +251,16 @@ function briefingCard(briefing, open) {
   card.classList.toggle("job-failed", failed);
   const label = node("summary");
   label.append(
-    node("span", briefing.headline || fallback[briefing.status] || "AI 每日简报", "briefing-heading"),
-    node("span", briefingDate(briefing.date), "briefing-date"),
+    node("span", briefing.headline || fallback[briefing.status] || (briefing.tool_demo ? "工具演示" : "AI 每日简报"), "briefing-heading"),
+    node("span", dateLabel, "briefing-date"),
   );
   const content = node("div", "", "briefing-content");
   if (failed) {
     content.append(node("p", briefing.error || "请稍后重试。", "briefing-overview error-text"));
   } else if (isActive) {
-    content.append(node("p", briefing.status === "queued" ? "生成请求已加入队列。" : "Agent 正在检索并筛选新闻。", "briefing-overview"));
+    const status = briefing.status === "queued" ? "请求已加入队列。"
+      : briefing.tool_demo ? "可在应用终端查看正在执行的工具调用。" : "Agent 正在检索并筛选新闻。";
+    content.append(node("p", status, "briefing-overview"));
   } else {
     if (briefing.overview) content.append(node("p", briefing.overview, "briefing-overview"));
     if (briefing.items?.length) {
@@ -282,7 +290,10 @@ function announceJob(briefing) {
   if ((briefing.status !== "completed" && briefing.status !== "failed") || announcedJobs.has(briefing.id)) return;
   announcedJobs.add(briefing.id);
   if (briefing.status === "failed") {
-    notice(briefing.error ? `简报生成失败。${briefing.error}` : "简报生成失败，请稍后重试。", true);
+    const failure = briefing.tool_demo ? "工具演示失败" : "简报生成失败";
+    notice(briefing.error ? `${failure}。${briefing.error}` : `${failure}，请稍后重试。`, true);
+  } else if (briefing.tool_demo) {
+    notice("工具演示已完成，可在应用终端查看调用记录。");
   } else {
     const headline = briefing.headline;
     notice(headline ? `新简报已送达《${headline}》。` : "新简报已送达，可在简报历史中查看。");
@@ -419,13 +430,14 @@ $("preferences-form").addEventListener("submit", async (event) => {
   }
 });
 
-$("run").addEventListener("click", async () => {
+async function requestBriefing(mode) {
   const version = sessionVersion;
-  requestedRun = true;
+  const demo = mode === "demo";
+  requestedRun = mode;
   updateControls();
-  notice("正在提交生成请求…");
+  notice(demo ? "正在提交工具演示…" : "正在提交生成请求…");
   try {
-    const {briefing} = await api("/api/briefings/run", "POST");
+    const {briefing} = await api(`/api/briefings/${mode}`, "POST");
     if (version !== sessionVersion) return;
     if (activeStatuses.has(briefing.status)) {
       if (!announcedJobs.has(briefing.id)) {
@@ -435,11 +447,11 @@ $("run").addEventListener("click", async () => {
           history = [briefing, ...history.filter((item) => item.id !== briefing.id)];
           renderHistory();
           message("history-status", "");
-          notice("生成请求已提交，简报完成后会显示在这里。");
+          notice(briefing.tool_demo ? "工具演示已提交，可在应用终端查看调用记录。" : "生成请求已提交，简报完成后会显示在这里。");
         }
       }
     } else if (announcedJobs.has(briefing.id)) {
-      notice("这份简报已更新，可在简报历史中查看。");
+      notice(briefing.tool_demo ? "工具演示记录已更新，可在简报历史中查看。" : "这份简报已更新，可在简报历史中查看。");
     } else {
       announceJob(briefing);
     }
@@ -448,12 +460,14 @@ $("run").addEventListener("click", async () => {
     if (version === sessionVersion && !sessionExpired(error)) notice(error.message, true);
   } finally {
     if (version === sessionVersion) {
-      requestedRun = false;
+      requestedRun = undefined;
       updateControls();
     }
   }
-});
+}
 
+$("run").addEventListener("click", () => requestBriefing("run"));
+$("demo").addEventListener("click", () => requestBriefing("demo"));
 $("refresh").addEventListener("click", () => refreshHistory());
 document.addEventListener("visibilitychange", () => {
   if (profile && !document.hidden && (!config || Date.parse(config.next_delivery_at) <= Date.now())) loadConfig();

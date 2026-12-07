@@ -110,7 +110,7 @@ class BriefingHandler(BaseHTTPRequestHandler):
             return self.send_json(HTTPStatus.OK, {"ok": True}, session_cookie(""))
         if (method, path) not in {
             ("GET", "/api/profile"), ("PUT", "/api/profile"), ("GET", "/api/briefings"),
-            ("POST", "/api/briefings/run"), ("GET", "/api/events"),
+            ("POST", "/api/briefings/run"), ("POST", "/api/briefings/demo"), ("GET", "/api/events"),
         }:
             raise RequestError(HTTPStatus.NOT_FOUND, "页面或接口不存在。")
         token = self.session_token()
@@ -140,10 +140,11 @@ class BriefingHandler(BaseHTTPRequestHandler):
             return self.send_json(HTTPStatus.OK, {"profile": profile})
         if path == "/api/briefings":
             return self.send_json(HTTPStatus.OK, {"briefings": store.history(email)})
-        if path == "/api/briefings/run":
+        if path in {"/api/briefings/run", "/api/briefings/demo"}:
             if not settings.model_configured:
                 raise RequestError(HTTPStatus.SERVICE_UNAVAILABLE, "请配置 DEEPSEEK_API_KEY 并重启应用。")
-            row = store.enqueue_manual(email, utc_now().astimezone(LOCAL_ZONE).date().isoformat())
+            row = store.enqueue_manual(email, utc_now().astimezone(LOCAL_ZONE).date().isoformat(),
+                                       tool_demo=path == "/api/briefings/demo")
             self.server.worker.wake.set()
             return self.send_json(HTTPStatus.ACCEPTED, {"briefing": row})
         self.stream_events(email, token)

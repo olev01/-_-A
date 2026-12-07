@@ -47,6 +47,7 @@ h2 { font-size: 1.14rem; }
 .welcome-form .button { justify-self: start; margin-top: .2rem; }
 .page-intro { display: flex; justify-content: space-between; align-items: end; gap: 1rem; margin-bottom: 1.8rem; }
 .page-action { text-align: right; }
+.page-action-buttons { display: flex; flex-wrap: wrap; justify-content: end; gap: .45rem; }
 .page-action .field-help { margin-top: .3rem; }
 
 .button { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; padding: .52rem .9rem; border: 1px solid transparent; border-radius: 8px; font-size: .89rem; font-weight: 690; white-space: nowrap; cursor: pointer; }
@@ -121,6 +122,7 @@ textarea { resize: vertical; min-height: 64px; }
 @media (max-width: 430px) {
   .page-intro { display: grid; }
   .page-action { text-align: left; }
+  .page-action-buttons { justify-content: start; }
   .panel { padding: 1rem; }
   .briefing { padding: 0; }
   .briefing summary { padding-inline: .95rem; }

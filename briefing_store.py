@@ -123,19 +123,22 @@ class BriefingStore:
             """, (date, utc_now().isoformat()))
             return cursor.rowcount
 
-    def enqueue_manual(self, email: str, date: str) -> dict:
+    def enqueue_manual(self, email: str, date: str, *, tool_demo: bool = False) -> dict:
+        trigger = "tool_demo" if tool_demo else "manual"
         with self.connect(write=True) as db:
             existing = db.execute("""
                 SELECT * FROM briefings WHERE email = ? AND date = ? AND status IN ('queued', 'running')
+                    AND (trigger = 'tool_demo') = ?
                 ORDER BY id DESC LIMIT 1
-            """, (email, date)).fetchone()
+            """, (email, date, tool_demo)).fetchone()
             if existing:
                 return self.public_briefing(existing)
             row = db.execute("""
                 INSERT INTO briefings (email, date, trigger, identity, topics, keywords, email_requested, created_at)
-                SELECT email, ?, 'manual', identity, topics, keywords, email_delivery, ? FROM profiles WHERE email = ?
+                SELECT email, ?, ?, identity, topics, keywords,
+                    CASE WHEN ? THEN 0 ELSE email_delivery END, ? FROM profiles WHERE email = ?
                 RETURNING *
-            """, (date, utc_now().isoformat(), email)).fetchone()
+            """, (date, trigger, tool_demo, utc_now().isoformat(), email)).fetchone()
             return self.public_briefing(row)
 
     def claim_job(self) -> sqlite3.Row | None:
@@ -197,6 +200,7 @@ class BriefingStore:
     @staticmethod
     def public_briefing(row: sqlite3.Row) -> dict:
         return {"id": row["id"], "date": row["date"], "status": row["status"],
+                "tool_demo": row["trigger"] == "tool_demo",
                 "headline": row["headline"], "overview": row["overview"], "items": json.loads(row["items"]),
                 "created_at": row["created_at"], "finished_at": row["finished_at"], "error": row["error"],
                 "delivery_status": "email_pending" if row["delivery_status"] == "email_sending" else row["delivery_status"]}
