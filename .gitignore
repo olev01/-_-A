@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 data/
+briefing-[0-9]*-*/
 *.sqlite3
 *.sqlite3-*
 .idea/

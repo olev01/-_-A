@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 from email.message import EmailMessage
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import mkdtemp
 from threading import Condition, Event, Thread
 import json
 import logging
@@ -100,10 +100,11 @@ class DeliveryWorker:
 
     def process_briefing(self, job) -> None:
         try:
-            with TemporaryDirectory(prefix="briefing-", dir=self.settings.data_dir) as scratch_dir:
-                result = generate_briefing(json.loads(job["topics"]), json.loads(job["keywords"]),
-                                           job["date"], Path(scratch_dir), identity=job["identity"], job_id=job["id"],
-                                           tool_demo=job["trigger"] == "tool_demo")
+            scratch_dir = Path(mkdtemp(prefix=f"briefing-{job['id']}-", dir=self.settings.data_dir))
+            LOG.info("简报任务 %s 的工作目录：%s", job["id"], scratch_dir)
+            result = generate_briefing(json.loads(job["topics"]), json.loads(job["keywords"]),
+                                       job["date"], scratch_dir, identity=job["identity"], job_id=job["id"],
+                                       tool_demo=job["trigger"] == "tool_demo")
         except BriefingError as error:
             LOG.warning("简报任务 %s 未生成：%s", job["id"], error)
             retry_at = utc_now() + timedelta(minutes=2 * job["attempts"])
