@@ -102,8 +102,7 @@ class DeliveryWorker:
         try:
             with TemporaryDirectory(prefix="briefing-", dir=self.settings.data_dir) as scratch_dir:
                 result = generate_briefing(json.loads(job["topics"]), json.loads(job["keywords"]),
-                                           job["date"], Path(scratch_dir), identity=job["identity"],
-                                           trace=lambda name: LOG.info("简报任务 %s 调用工具 %s", job["id"], name))
+                                           job["date"], Path(scratch_dir), identity=job["identity"], job_id=job["id"])
         except BriefingError as error:
             LOG.warning("简报任务 %s 未生成：%s", job["id"], error)
             retry_at = utc_now() + timedelta(minutes=2 * job["attempts"])

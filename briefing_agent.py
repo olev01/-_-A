@@ -1,7 +1,9 @@
 import json
+import logging
 import os
 from http.client import HTTPException
 from pathlib import Path
+from time import perf_counter
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -16,6 +18,17 @@ MAX_ROUNDS = 12
 MAX_TOOL_CALLS = 28
 MAX_SEARCHES = 8
 MAX_RESPONSE_BYTES = 500_000
+LOG = logging.getLogger(__name__)
+
+_TOOL_RESULT_METRICS = {
+    "list_dir": ("entries", "目录项", "项"),
+    "read_file": ("content", "读取", "字符"),
+    "search_content": ("matches", "匹配", "处"),
+    "write_file": ("bytes_written", "写入", "字节"),
+    "bash": ("stdout", "输出", "字符"),
+    "search_news": ("articles", "候选新闻", "条"),
+    "finish_briefing": ("items", "收录新闻", "条"),
+}
 
 
 class BriefingError(RuntimeError):
@@ -215,8 +228,74 @@ def _tool_calls(message):
     return calls
 
 
+def _tool_input_summary(arguments):
+    details = []
+    for key, label in (("path", "路径"), ("dir", "目录"), ("keyword", "关键词"),
+                       ("content", "待写入内容"), ("query", "检索词"), ("headline", "简报标题")):
+        value = arguments.get(key)
+        if isinstance(value, str):
+            if key in {"path", "dir"} and value == ".":
+                details.append(f"{label}=工作目录")
+            else:
+                details.append(f"{label}长度={len(value)} 字符")
+    command = arguments.get("command")
+    if isinstance(command, str):
+        words = command.split(maxsplit=1)
+        family = words[0] if words and words[0] in {"ls", "cat", "wc"} else "未识别"
+        details.append(f"命令类型={family}")
+    for key, label, upper in (("limit", "条数上限", 12), ("lookback_days", "回看天数", 7)):
+        value = arguments.get(key)
+        if type(value) is int and 1 <= value <= upper:
+            details.append(f"{label}={value}")
+    items = arguments.get("items")
+    if isinstance(items, list):
+        details.append(f"提交条目={len(items)} 条")
+    return "，".join(details) or f"参数字段={len(arguments)} 个"
+
+
+def _tool_result_summary(name, result):
+    key, label, unit = _TOOL_RESULT_METRICS[name]
+    value = result[key]
+    size = value if isinstance(value, int) else len(value)
+    summary = f"{label}={size} {unit}"
+    if name == "bash":
+        summary = f"退出码=0，{summary}"
+    if result.get("truncated"):
+        summary += "，结果已截断"
+    return summary
+
+
+def _execute_tool(name, raw_arguments, functions, label):
+    started = perf_counter()
+    arguments = None
+    try:
+        if name not in functions:
+            raise ToolError("未知工具。")
+        arguments = decode_arguments(raw_arguments)
+        LOG.info("%s 开始 | %s", label, _tool_input_summary(arguments))
+        result = functions[name](**arguments)
+    except ToolError as error:
+        result = {"error": str(error)}
+    except TypeError:
+        result = {"error": "工具参数与定义不符，请检查字段和类型。"}
+    except (OSError, UnicodeError):
+        result = {"error": "临时工作目录操作失败，请检查路径或文件内容。"}
+    except Exception:
+        LOG.warning("%s 失败 | 耗时=%.1f ms | 工具执行异常", label, (perf_counter() - started) * 1000)
+        raise
+    if arguments is None:
+        LOG.info("%s 开始 | 参数无法解析或工具未注册", label)
+    elapsed_ms = (perf_counter() - started) * 1000
+    if "error" in result:
+        LOG.warning("%s 失败 | 耗时=%.1f ms | %s", label, elapsed_ms, result["error"])
+    else:
+        LOG.info("%s 完成 | 耗时=%.1f ms | %s", label, elapsed_ms, _tool_result_summary(name, result))
+    return result
+
+
 def generate_briefing(topics: list[str], keywords: list[str], briefing_date: str, work_dir: Path,
-                      *, identity: str = "", completion=None, news_search=None, trace=None) -> dict:
+                      *, identity: str = "", completion=None, news_search=None, trace=None,
+                      job_id: int | None = None) -> dict:
     """Let the model choose its tools and stop by submitting a source-grounded briefing."""
     complete = completion if completion is not None else DeepSeekCompletion()
     try:
@@ -233,7 +312,8 @@ def generate_briefing(topics: list[str], keywords: list[str], briefing_date: str
         {"role": "user", "content": _json(preferences)},
     ]
     total_calls = 0
-    for _ in range(MAX_ROUNDS):
+    job_label = f"简报任务 {job_id}" if type(job_id) is int else "简报工具"
+    for round_number in range(1, MAX_ROUNDS + 1):
         message = complete(messages, TOOL_SCHEMAS)
         calls = _tool_calls(message)
         assistant = {"role": "assistant", "content": message.get("content")}
@@ -246,23 +326,16 @@ def generate_briefing(topics: list[str], keywords: list[str], briefing_date: str
             break
         assistant["tool_calls"] = [{"id": call["id"], "type": "function", "function": call["function"]} for call in calls]
         messages.append(assistant)
-        for call in calls:
+        for call_index, call in enumerate(calls, start=total_calls - len(calls) + 1):
             function = call["function"]
             name = function["name"]
             if trace is not None:
                 trace(name)
-            try:
-                if name not in functions:
-                    raise ToolError("未知工具。")
-                result = functions[name](**decode_arguments(function["arguments"]))
-                if name == "finish_briefing":
-                    return result
-            except ToolError as exc:
-                result = {"error": str(exc)}
-            except TypeError:
-                result = {"error": "工具参数与定义不符，请检查字段和类型。"}
-            except (OSError, UnicodeError):
-                result = {"error": "临时工作目录操作失败，请检查路径或文件内容。"}
+            tool_label = name if name in functions else "未知工具"
+            label = f"{job_label} | 第 {round_number} 轮 #{call_index} {tool_label}"
+            result = _execute_tool(name, function["arguments"], functions, label)
+            if name == "finish_briefing" and "error" not in result:
+                return result
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": _json(result)})
     if run.attempted_searches and not run.successful_searches:
         raise TransientBriefingError("新闻源暂不可用，未能生成简报。请稍后重试。")
